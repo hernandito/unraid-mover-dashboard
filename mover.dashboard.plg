@@ -72,6 +72,9 @@ true
 <INLINE>
 # State moved to /var/run in 2026.11.24.
 rm -rf /tmp/&name;
+# The history's recorder: write its cron (it follows the mover's schedule) and add any runs
+# that finished unseen, from the mover's log. In the background: it may wait on a running mover.
+/usr/bin/php &plugdir;/include/recorder.php --check > /dev/null 2>&amp;1 &amp;
 echo "&name; &version; installed. Open the Mover tab."
 </INLINE>
 </FILE>
@@ -80,7 +83,8 @@ echo "&name; &version; installed. Open the Mover tab."
 <INLINE>
 removepkg "&name;-&version;" 2>/dev/null
 rm -rf "&plugdir;" "&flash;" /var/run/&name; /tmp/&name;
-echo "&name; removed."
+/usr/local/sbin/update_cron
+echo "&name; removed. The history of mover runs is left in appdata (mover.dashboard)."
 </INLINE>
 </FILE>
 

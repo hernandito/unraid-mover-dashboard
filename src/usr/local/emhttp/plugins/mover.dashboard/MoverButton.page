@@ -1,23 +1,33 @@
 Menu="Buttons:99"
 Link="mm-main-button"
-Cond="((@parse_ini_file('/boot/config/plugins/mover.dashboard/settings.cfg') ?: [])['main'] ?? 'no') == 'yes'"
 ---
 <?
-// Unraid adds every "Buttons" page to each page's head; Link= keeps it out of the
-// header bar. On Main it puts a Dashboard button beside the mover's Move button.
-$mmMenu = ((@parse_ini_file('/boot/config/plugins/mover.dashboard/settings.cfg') ?: [])['menu'] ?? 'yes') != 'no';
+// Unraid adds every "Buttons" page to each page's head; Link= keeps it out of the header bar.
+// On Main: clicking the mover's Move button starts the history's recorder straight away (so a
+// manual run is recorded from its first second), and, when the option is on, a Dashboard
+// button sits beside Move.
+$mmSettings = @parse_ini_file('/boot/config/plugins/mover.dashboard/settings.cfg') ?: [];
+$mmButton = ($mmSettings['main'] ?? 'no') === 'yes';
+$mmMenu = ($mmSettings['menu'] ?? 'yes') !== 'no';
 ?>
 <script>
 $(function () {
   var move = document.getElementById('mover-button');
   if (!move || document.getElementById('mm-main-button')) return;
-  var button = document.createElement('input');
+  move.addEventListener('click', function () {
+    var body = new URLSearchParams({ action: 'record', trigger: 'manual', csrf_token: typeof csrf_token !== 'undefined' ? csrf_token : '' });
+    fetch('/plugins/mover.dashboard/include/history.php', { method: 'POST', body: body }).catch(function () {});
+  });
+<?if ($mmButton):?>
+  var button = document.createElement('button');
   button.type = 'button';
   button.id = 'mm-main-button';
-  button.value = 'Dashboard';
   button.title = 'Open the Mover Dashboard';
-  button.style.marginLeft = '6px';
+  button.style.cssText = 'margin-left:6px;display:inline-flex;align-items:center;gap:6px;vertical-align:middle';
+  button.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M2 6h11v9H2z"/><path d="M13 9h4l3 3v3h-7z"/><circle cx="6" cy="17.5" r="1.8"/><circle cx="16.5" cy="17.5" r="1.8"/></svg>Dashboard';
   button.onclick = function () { location.href = '<?=$mmMenu ? '/Mover' : '/Settings/MoverDash'?>'; };
   move.insertAdjacentElement('afterend', button);
+<?endif;?>
 });
 </script>
