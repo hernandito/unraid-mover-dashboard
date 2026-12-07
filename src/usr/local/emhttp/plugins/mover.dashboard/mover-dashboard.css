@@ -9,6 +9,7 @@
   color: var(--mm-ink);
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 1400px; margin-inline: auto; padding-block: 6px 24px;
   font-size: 14px; line-height: 1.45;
+  visibility: visible; /* the page hides #mm until this file has loaded */
 }
 #mm.mm-dark {
   --mm-bg: #131211; --mm-panel: #1c1a18; --mm-ink: #ece8e3; --mm-muted: #9a938b;

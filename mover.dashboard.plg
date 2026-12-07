@@ -1,12 +1,13 @@
 <?xml version="1.0" standalone="yes"?>
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "mover.dashboard">
-<!ENTITY author    "RapidMark">
-<!ENTITY version   "2026.12.01f">
-<!ENTITY md5       "fd637e1bc909ee45a618c62a410f5fb8">
-<!ENTITY sha256    "250806aebf838b7cb54cfba75273bf2400ea52adbed0baed314a6885c97b0820">
-<!ENTITY github    "RapidMark/unraid-mover-dashboard">
-<!ENTITY pluginURL "https://raw.githubusercontent.com/&github;/main/&name;.plg">
+<!ENTITY author    "RapidMark, hernandito">
+<!ENTITY version   "2026.12.07">
+<!ENTITY md5       "ef05dba6fdf3ca79f05aa1247148f08e">
+<!ENTITY sha256    "1143e1fa865129d63c8216869c59eb8245768601aeffbe53ed79b2707c06d650">
+<!ENTITY github    "hernandito/unraid-mover-dashboard">
+<!ENTITY branch    "my-version">
+<!ENTITY pluginURL "https://raw.githubusercontent.com/&github;/&branch;/&name;.plg">
 <!ENTITY packageURL "https://github.com/&github;/releases/download/&version;/&name;-&version;.txz">
 <!ENTITY flash     "/boot/config/plugins/&name;">
 <!ENTITY plugdir   "/usr/local/emhttp/plugins/&name;">
@@ -14,6 +15,14 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" launch="Mover" icon="truck" min="7.0.0" support="https://github.com/&github;/issues">
 
 <CHANGES>
+###2026.12.07
+- hernandito's version, installed from github.com/hernandito/unraid-mover-dashboard (branch my-version).
+- Mover run history: every run is recorded (kept 3, 7, 14 or 30 days in appdata), with Last run, Last 7 days, Run history and a details page per run.
+- While the mover runs: this run's totals, a live speed chart, Just moved and Next up.
+- Waiting on cache explains what is still on the pool and why.
+- Options: hide the Mover tab (the dashboard stays under Settings, Utilities), and a Dashboard button beside Move on the Main page.
+- The page no longer shows unstyled for a moment while it loads.
+
 ###2026.12.01f
 - While a btrfs balance has the mover disabled, the lane shows its progress from the pool to balanced, and the graph shows the pool's read and write speed.
 

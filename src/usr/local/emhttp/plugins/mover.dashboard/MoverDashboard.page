@@ -7,6 +7,9 @@ Markdown="false"
 // Unraid's black and gray themes are dark, white and azure light.
 $mmTheme = in_array($display['theme'] ?? 'white', ['black', 'gray']) ? 'dark' : 'light';
 ?>
+<!-- Hidden until mover-dashboard.css arrives, which shows it again: otherwise the page
+     flashes unstyled first, with full-size icons and run-together text. -->
+<style>#mm { visibility: hidden; }</style>
 <link type="text/css" rel="stylesheet" href="<?autov('/plugins/mover.dashboard/mover-dashboard.css')?>">
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -18,7 +21,7 @@ $mmTheme = in_array($display['theme'] ?? 'white', ['black', 'gray']) ? 'dark' : 
 <div id="mm" class="mm-<?=$mmTheme?>">
 
   <header class="mm-strip">
-    <div class="mm-title"><svg><use href="#mm-truck"/></svg>Mover</div>
+    <div class="mm-title"><svg width="30" height="30"><use href="#mm-truck"/></svg>Mover</div>
     <span id="mm-state" class="mm-chip mm-plain">…</span>
     <span id="mm-turbo" class="mm-chip mm-plain" hidden></span>
     <span id="mm-since" class="mm-muted"></span>
@@ -41,7 +44,7 @@ $mmTheme = in_array($display['theme'] ?? 'white', ['black', 'gray']) ? 'dark' : 
     </div>
     <div class="mm-lane">
       <span class="mm-stop" id="mm-r-from">cache</span>
-      <div class="mm-road"><div class="mm-rail"></div><div class="mm-done" id="mm-r-done"></div><div class="mm-truck" id="mm-r-truck"><svg><use href="#mm-truck"/></svg></div></div>
+      <div class="mm-road"><div class="mm-rail"></div><div class="mm-done" id="mm-r-done"></div><div class="mm-truck" id="mm-r-truck"><svg width="18" height="18"><use href="#mm-truck"/></svg></div></div>
       <span class="mm-stop mm-to" id="mm-r-to">—</span>
     </div>
     <div class="mm-route-stats" id="mm-r-stats"></div>
