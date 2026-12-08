@@ -98,7 +98,10 @@ if (isset($prev['t']) && $now - $prev['t'] >= 1.0) {
 $writing = [];
 $reading = [];
 $positions = [];
-foreach (glob('/proc/[0-9]*/comm') ?: [] as $comm) {
+// Looking through every process for open files costs about a second on a busy server, so it
+// is done only while the mover runs: that is when the file being copied and the apps using the
+// drives are shown. While the mover is idle the dashboard shows drives and temperatures only.
+foreach ($running ? (glob('/proc/[0-9]*/comm') ?: []) : [] as $comm) {
   if (trim((string)@file_get_contents($comm)) !== 'shfs') continue;
   $proc = dirname($comm);
   foreach (glob("$proc/fd/*") ?: [] as $fd) {
@@ -152,7 +155,7 @@ function containers($now) {
 // suspended process (a paused job) is skipped: it holds the file but reads nothing.
 $owners = [];
 $stopped = [];
-$containers = containers($now);
+$containers = $running ? containers($now) : [];   // only while the mover runs (see above)
 if ($containers) {
   foreach (glob('/proc/[0-9]*', GLOB_ONLYDIR) ?: [] as $proc) {
     $cg = (string)@file_get_contents("$proc/cgroup");

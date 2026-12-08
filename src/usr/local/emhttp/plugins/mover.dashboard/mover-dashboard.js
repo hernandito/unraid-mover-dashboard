@@ -1,6 +1,7 @@
 (function () {
   const URL = '/plugins/mover.dashboard/include/status.php';
   const POLL_MS = 2000;
+  const IDLE_POLL_MS = 10000;
   // Full scale of a drive's read and write strips.
   const HDD_MAX = 250e6, SSD_MAX = 2000e6;
   const $ = (id) => document.getElementById(id);
@@ -48,7 +49,18 @@
     $('mm-f-wait-s').textContent = `waiting on cache · ${waitFiles} files`;
     const p = d.progress;
     const avg = recentAverage(d.history);
-    if (p && p.total) {
+    // Unraid's estimate counts bytes only. With many small files the pace is files per second
+    // (each file is first checked for being in use), so also estimate from the files waiting at
+    // the rate of the last minute (set by the run history below), and show the longer of the two.
+    // Only while it is on small files: during a big copy few files finish a minute, which says
+    // nothing about the time left.
+    const onSmall = d.current && d.current.size < 1e6;
+    const fps = d.running && onSmall ? window.mmFilesPerSec || 0 : 0;
+    const byFiles = fps > 0 ? waitFiles / fps : 0;
+    if (p && p.total && byFiles > p.eta) {
+      $('mm-f-eta').textContent = '≈ ' + dur(byFiles);
+      $('mm-f-eta-s').textContent = `this run, at ${fps.toFixed(1)} files/s`;
+    } else if (p && p.total) {
       $('mm-f-eta').textContent = '≈ ' + dur(p.eta);
       $('mm-f-eta-s').textContent = `this run, at ${rate(p.rate)}`;
     } else {
@@ -89,10 +101,17 @@
     $('mm-r-from').textContent = c && c.source ? c.source.split('/')[2] : bal ? bal.pool : 'cache';
     $('mm-r-to').textContent = c && c.disk ? c.disk : bal ? 'balanced' : '—';
     const q = d.queue;
+    // A small file (under 1 MB) is copied in an instant, before its size or speed can be read:
+    // say so, instead of "0 B · — · —". Each one is first checked for being open by an app,
+    // which is what sets the pace; the files per second are in This run and on the graph.
+    const small = c && c.size < 1e6;
     $('mm-r-stats').innerHTML = c
-      ? `<div><b>${size(c.copied)}</b><span>of ${size(c.size)} on disk</span></div>` +
-        `<div><b>${rate(c.rate)}</b><span>write speed</span></div>` +
-        `<div><b>${dur(c.eta)}</b><span>left on this file</span></div>` +
+      ? (small
+        ? `<div><b>Small files</b><span>${c.size ? size(c.size) + ' · ' : ''}copied in an instant</span></div>` +
+          '<div><b>≈ 0 MB/s</b><span>the pace is files per second, shown in This run</span></div>'
+        : `<div><b>${size(c.copied)}</b><span>of ${size(c.size)} on disk</span></div>` +
+          `<div><b>${rate(c.rate)}</b><span>write speed</span></div>` +
+          `<div><b>${dur(c.eta)}</b><span>left on this file</span></div>`) +
         (q.share ? `<div><b>${q.remainingFiles} files</b><span>${size(q.remainingBytes)} left in ${esc(q.share)}</span></div>` : '')
       : '';
   }
@@ -298,7 +317,10 @@
       note.hidden = false;
       note.textContent = 'Could not read mover status: ' + e.message;
     }
-    setTimeout(poll, document.hidden ? POLL_MS * 5 : POLL_MS);
+    // Every 2 s while the mover (or a btrfs operation) is working; every 10 s while it is idle,
+    // when nothing on the page changes quickly. A hidden tab asks 5 times less often.
+    const busy = last && (last.running || (last.btrfs || []).length);
+    setTimeout(poll, (busy ? POLL_MS : IDLE_POLL_MS) * (document.hidden ? 5 : 1));
   }
   addEventListener('resize', () => last && chart(last));
   poll();
@@ -324,7 +346,7 @@
       '<label class="mm-opt"><input type="checkbox" id="mm-o-main"><span>Add a <b>Dashboard</b> button beside Move on the Main page' +
         '<small>Shown while the array is started.</small></span></label>' +
       '<label class="mm-opt mm-opt-days"><span></span><span>Keep the history of mover runs for ' +
-        '<select id="mm-o-days"><option value="3">3</option><option value="7">7</option><option value="14">14</option><option value="30">30</option></select> days' +
+        '<select id="mm-o-days"><option value="3">3</option><option value="7">7</option><option value="9">9</option><option value="14">14</option><option value="30">30</option></select> days' +
         '<small id="mm-o-where">Kept in appdata, about 20 KB per run.</small></span></label>' +
       '<div class="mm-opt-msg" id="mm-o-msg" role="status"></div>' +
     '</div>';
@@ -342,7 +364,7 @@
   document.addEventListener('click', (e) => { if (!wrap.contains(e.target)) open(false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') open(false); });
 
-  const show = (s) => { menu.checked = s.menu !== 'no'; main.checked = s.main === 'yes'; days.value = s.days || '7'; };
+  const show = (s) => { menu.checked = s.menu !== 'no'; main.checked = s.main === 'yes'; days.value = s.days || '9'; };
   fetch(URL, { cache: 'no-store' }).then((r) => r.json()).then(show).catch(() => { msg.textContent = 'Could not read the options.'; });
 
   async function save(changed) {
@@ -445,6 +467,13 @@
   row2.append(runsPanel);
   row.after(row2);
   const cagePanel = document.getElementById('mm-cage').closest('.mm-panel');
+  const queuePanel = document.getElementById('mm-queue').closest('.mm-panel');
+  // While the mover runs, the same two columns: Drive cage | Waiting on cache, then
+  // Just moved | Next up.
+  const runRow1 = el('div', 'mm-hist-row');
+  const runRow2 = el('div', 'mm-hist-row');
+  row2.after(runRow1);
+  runRow1.after(runRow2);
   const just = el('section', 'mm-panel mm-just');
   side.prepend(just);
   const why = el('div', 'mm-why');
@@ -452,9 +481,9 @@
   const view = el('section', 'mm-runview');
   view.id = 'mm-runview';
   mm.append(view);
-  [thisRun, last, row, row2, just, view].forEach((p) => { p.hidden = true; });
+  [thisRun, last, row, row2, runRow1, runRow2, just, view].forEach((p) => { p.hidden = true; });
 
-  let runs = [], daysKept = 7, sel = null, cache = {}, mode = null, status = null, live = null, allFiles = false, still = null, pending = [];
+  let runs = [], daysKept = 9, sel = null, cache = {}, mode = null, status = null, live = null, allFiles = false, still = null, pending = [], plan = null, remeasure = null;
 
   // Running, idle with history, or idle before any run is on record (the original layout).
   function setMode(force) {
@@ -464,20 +493,51 @@
     thisRun.hidden = just.hidden = m !== 'run';
     route.hidden = m === 'idle';
     last.hidden = row.hidden = row2.hidden = m !== 'idle';
-    // While idle, Waiting on cache sits beside the last days and the drive cage beside the run
-    // history; during a run they go back to the main layout (cage left, side column right).
+    runRow1.hidden = runRow2.hidden = m !== 'run';
+    why.hidden = m !== 'idle';        // "why still on the cache" is about the last run: idle only
+    // Idle: Last days | Waiting on cache, then Run history | Drive cage.
+    // Running: Drive cage | Waiting on cache, then Just moved | Next up.
+    // Before any run is on record: the original layout (cage left, side column right).
     if (m === 'idle') { row.append(waitingPanel); row2.append(cagePanel); }
-    else { side.append(waitingPanel); main.prepend(cagePanel); }
-    main.hidden = m === 'idle';
-    main.classList.toggle('mm-solo', m === 'idle');
+    else if (m === 'run') { runRow1.append(cagePanel, waitingPanel); runRow2.append(just, queuePanel); }
+    else { main.prepend(cagePanel); side.append(just, queuePanel, waitingPanel); }
+    main.hidden = m !== 'plain';
     if (m !== 'run') { liveChart.hidden = true; liveCanvas.parentElement.hidden = false; }
   }
 
-  // --- a run's write speed, drawn to one scale (SVG) -------------------------------------------
-  function speedChart(samples, length, marks, height) {
+  // --- files per second over a run -------------------------------------------------------------
+  // From when each file finished (seconds from the start): the files done in each slice of the
+  // run (about 40 slices, 10 s at least), as [middle of the slice, files per second].
+  function fileRate(times, length) {
+    if (!times || times.length < 2 || length < 20) return [];
+    const bin = Math.max(10, Math.round(length / 40));
+    const n = Math.ceil(length / bin), count = new Array(n).fill(0);
+    times.forEach((t) => { count[Math.min(n - 1, Math.max(0, Math.floor(t / bin)))]++; });
+    // The last slice may still be under way: count it only once it is at least half done,
+    // so the line doesn't dip at "now" just because the slice isn't over yet.
+    return count.map((c, b) => {
+      const span = Math.min(bin, length - b * bin);
+      return span >= bin / 2 ? [b * bin + span / 2, c / span] : null;
+    }).filter(Boolean);
+  }
+  // Worth drawing when, somewhere in the run, files went by at half a file a second or more:
+  // that is when MB/s alone looks idle (many small files) while the mover is busy.
+  const showRate = (rate) => rate.length > 1 && Math.max(...rate.map((r) => r[1])) >= 0.5;
+  // The top of a chart's scale: the peak plus about 8% headroom, rounded up to a nearby round
+  // number (1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8 x 10^n), so the line fills most of the height and
+  // the labels stay readable.
+  const niceTop = (v) => {
+    const want = Math.max(v, 1e-6) * 1.08, p = Math.pow(10, Math.floor(Math.log10(want)));
+    const m = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((s) => s * p >= want - 1e-9);
+    return +(m * p).toPrecision(3);
+  };
+
+  // --- a run's write speed, drawn to one scale (SVG); files per second on a second scale --------
+  function speedChart(samples, length, marks, height, rate) {
     if (!samples || samples.length < 2) return '';
-    const W = 1000, H = height, top = 6, bot = H - 2;
-    const max = Math.max(50, Math.ceil(Math.max(...samples.map((s) => s[1])) / 50) * 50);
+    const W = 1000, H = height, top = 6, bot = H - 2, PAD = 10;   // PAD: room above the chart (CSS)
+    const at = (yy) => (PAD + yy).toFixed(1) + 'px';            // an SVG y as a position in the box
+    const max = niceTop(Math.max(10, ...samples.map((s) => s[1])));   // at least 10 MB/s, so a near-idle run isn't magnified
     const x = (t) => (t / Math.max(1, length)) * W;
     const y = (v) => bot - (v / max) * (bot - top);
     let line = '';
@@ -485,12 +545,32 @@
     const end = samples[samples.length - 1];
     const area = line + 'L' + x(end[0]).toFixed(1) + ' ' + bot + 'L' + x(samples[0][0]).toFixed(1) + ' ' + bot + 'Z';
     const grid = [0, max / 2, max].map((v) => `<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="mm-c-grid"/>`).join('');
-    const dashes = (marks || []).map((m) => `<line x1="${x(m[0])}" x2="${x(m[0])}" y1="${top}" y2="${bot}" class="mm-c-mark"/>`).join('');
-    return `<div class="mm-c"><span class="mm-c-max">${max} MB/s</span><span class="mm-c-mid" style="top:${(y(max / 2) / H * 100).toFixed(1)}%">${max / 2}</span>` +
-      `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:${H}px" role="img" aria-label="Array write speed">` +
-      `${grid}${dashes}<path d="${area}" class="mm-c-area"/><path d="${line}" class="mm-c-line"/></svg>` +
-      `<i class="mm-c-dot" style="left:${(x(end[0]) / W * 100).toFixed(2)}%;top:${(y(end[1]) / H * 100).toFixed(2)}%"></i></div>`;
+    // A dash where a new file starts, but no closer together than 1/60 of the chart: a run of
+    // small files would otherwise fill it with dashes.
+    let lastMark = -Infinity;
+    const dashes = (marks || []).filter((m) => (m[0] - lastMark >= length / 60 ? ((lastMark = m[0]), true) : false))
+      .map((m) => `<line x1="${x(m[0])}" x2="${x(m[0])}" y1="${top}" y2="${bot}" class="mm-c-mark"/>`).join('');
+    let files = '', fileScale = '';
+    if (rate && showRate(rate)) {
+      const rTop = niceTop(Math.max(...rate.map((r) => r[1])));
+      const yr = (v) => bot - (v / rTop) * (bot - top);
+      const rl = rate.map((r, i) => (i ? 'L' : 'M') + x(r[0]).toFixed(1) + ' ' + yr(r[1]).toFixed(1)).join('');
+      // A pale, see-through fill under the line, so where it overlaps the orange both show.
+      const ra = rl + 'L' + x(rate[rate.length - 1][0]).toFixed(1) + ' ' + bot + 'L' + x(rate[0][0]).toFixed(1) + ' ' + bot + 'Z';
+      files = `<path d="${ra}" class="mm-c-rate-area"/><path d="${rl}" class="mm-c-rate"/>`;
+      fileScale = `<span class="mm-c-rmax" style="top:${at(yr(rTop))}">${rTop} files/s</span><span class="mm-c-rmid" style="top:${at(yr(rTop / 2))}">${rTop / 2}</span>`;
+    }
+    // Scale labels sit just above their reference line (the CSS lifts them by their own height);
+    // the box has PAD px of room on top so the top labels fit above the top line.
+    return `<div class="mm-c${files ? ' mm-c-has-rate' : ''}"><span class="mm-c-max" style="top:${at(y(max))}">${max} MB/s</span><span class="mm-c-mid" style="top:${at(y(max / 2))}">${max / 2}</span>${fileScale}` +
+      `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:${H}px" role="img" aria-label="Array write speed${files ? ' and files per second' : ''}">` +
+      `${grid}${dashes}<path d="${area}" class="mm-c-area"/><path d="${line}" class="mm-c-line"/>${files}</svg>` +
+      // The plot sits between side margins (--gl, --gr) that hold the middle scale labels.
+      `<i class="mm-c-dot" style="left:calc(var(--gl) + (100% - var(--gl) - var(--gr)) * ${(x(end[0]) / W).toFixed(4)});top:${at(y(end[1]))}"></i></div>`;
   }
+  // The caption under a chart: what the orange area and (when drawn) the dark line are.
+  const chartCap = (from, to, rate, extra) => `<div class="mm-chart-cap"><span>${from}</span><span>array write speed${extra || ''}` +
+    `${rate && showRate(rate) ? ' · <b class="mm-cap-rate">green line: files per second</b> (right scale)' : ''} · dashes mark a new file</span><span>${to}</span></div>`;
 
   // --- what happened to a run's files: counts, a split bar and its legend -----------------------
   function stats(t, avg) {
@@ -538,8 +618,8 @@
     if (r.recorded === 'log') { box.innerHTML = '<div class="mm-c-none">No speed graph: this run finished before it could be recorded.</div>'; return; }
     try {
       const full = await detail(r.id);
-      box.innerHTML = speedChart(full.samples, r.end - r.start, full.marks, 150) +
-        `<div class="mm-chart-cap"><span>${hm(r.start)}</span><span>array write speed · dashes mark a new file</span><span>${hm(r.end)}</span></div>`;
+      const rate = fileRate((full.files || []).map((f) => f.t - r.start), r.end - r.start);
+      box.innerHTML = speedChart(full.samples, r.end - r.start, full.marks, 200, rate) + chartCap(hm(r.start), hm(r.end), rate);
     } catch (e) { box.innerHTML = `<div class="mm-c-none">${esc(e.message)}</div>`; }
   }
 
@@ -576,7 +656,7 @@
     const fastest = Math.max(0, ...list.map((r) => r.avg || 0));
     const hasSpeed = fastest > 0;
     // The strip's bottom line (speed 0) is also the top of the bar area: one line between them.
-    const SP_TOP = 22, SP_H = 56, BARS_TOP = hasSpeed ? SP_TOP + SP_H : 16, BARS_H = hasSpeed ? 110 : 118, BAR = 84;
+    const SP_TOP = 22, SP_H = 50, BARS_TOP = hasSpeed ? SP_TOP + SP_H : 16, BARS_H = hasSpeed ? 110 : 118, BAR = 84;
     const barPct = (r) => Math.max(2, val(r) / top * BAR);
     const step = fastest > 200 ? 100 : fastest > 80 ? 50 : fastest > 30 ? 20 : 10;
     // The fastest dot sits at most 60% up the strip, so its label stays inside it.
@@ -642,7 +722,61 @@
       item('mm-r-exist', 'On both cache and array, so not moved', both + ' files', RESULT.exists[2]) +
       item('mm-r-skip', 'In use when the mover last ran', inUse + ' files', RESULT.skipped[2]) +
       item('mm-r-new', 'New since the last run', fresh + ' files', 'Added to the cache after the last run started; the next run moves them.') + '</div>' + where +
-      `<div class="mm-foot">From the ${esc(day(r.start))} run. A file on both cache and array stays on the cache until one of the two copies is removed.</div>`;
+      `<div class="mm-foot">From the ${esc(day(r.start))} run. A file on both cache and array stays on the cache until one of the two copies is removed.</div>` +
+      renderPlan();
+  }
+
+  // --- idle: the next run, and the space on each pool the mover empties -------------------------
+  function renderPlan() {
+    if (!plan) return '';
+    const waitBytes = (status.waiting || []).reduce((a, w) => a + w.bytes, 0);
+    const waitFiles = (status.waiting || []).reduce((a, w) => a + w.files, 0);
+    let html = '<div class="mm-plan">';
+
+    // When the schedule next starts the mover, and roughly how long it will take: the data at the
+    // average speed of the recent runs, plus the in-use check the mover makes on every file
+    // (timed on this server by the recorder).
+    if (plan.next) {
+      const speeds = runs.map((r) => r.avg).filter(Boolean);
+      const mbs = speeds.length ? speeds.reduce((a, b) => a + b, 0) / speeds.length : null;
+      const est = (mbs ? waitBytes / (mbs * 1048576) : 0) + waitFiles * (plan.checkSec || 0);
+      const tip = `The data at ${mbs ? mbs.toFixed(0) + ' MB/s (the recent runs\' average)' : '—'}` +
+        (plan.checkSec ? `, plus about ${plan.checkSec} s per file: the mover first checks that no app has the file open` : '');
+      // One line: "NEXT RUN  Wed Dec 9 · 03:40   in 9 h 58 min · ≈ 3 min for 1.06 GB, 37 files"
+      html += '<div class="mm-plan-when"><span class="mm-label">Next run</span>' +
+        `<b>${esc(day(plan.next))} · ${hm(plan.next)}</b>` +
+        `<span class="mm-muted">in ${esc(words(plan.next - Date.now() / 1000).replace(/ \d+ s$/, ''))} · ` +
+        (waitFiles
+          ? `<span title="${esc(tip)}">≈ ${esc(words(est))} for ${size(waitBytes)}, ${waitFiles.toLocaleString()} ${waitFiles === 1 ? 'file' : 'files'}</span>`
+          : 'nothing waiting yet') + '</span></div>';
+    }
+
+    // Each pool it empties: what stays there for good, what is waiting to move, anything else, free.
+    for (const p of plan.pools || []) {
+      if (!p.total) continue;
+      const stays = p.stays.filter((s) => s.bytes != null);
+      const stayBytes = stays.reduce((a, s) => a + s.bytes, 0);
+      const wait = (status.waiting || []).filter((w) => w.pool === p.pool).reduce((a, w) => a + w.bytes, 0);
+      const other = Math.max(0, p.used - stayBytes - wait);
+      const pct = (v) => (v / p.total * 100).toFixed(2) + '%';
+      const used = p.used / p.total * 100;
+      html += '<div class="mm-pool">' +
+        `<div class="mm-pool-head"><b>${esc(p.pool)}</b><span class="mm-num${used >= 80 ? ' mm-bad' : ''}">${size(p.used)} of ${size(p.total)} used · ${used.toFixed(0)}%</span></div>` +
+        '<div class="mm-poolbar">' +
+          (stayBytes ? `<i class="mm-p-stay" style="width:${pct(stayBytes)}" title="Stays on ${esc(p.pool)}: ${size(stayBytes)}"></i>` : '') +
+          (wait ? `<i class="mm-p-wait" style="width:${pct(wait)}" title="Waiting to move: ${size(wait)}"></i>` : '') +
+          (other ? `<i class="mm-p-other" style="width:${pct(other)}" title="Other files: ${size(other)}"></i>` : '') +
+        '</div>' +
+        // The legend names the shares that stay (set to stay on the pool: never moved).
+        '<div class="mm-pool-key">' +
+          (stays.length ? `<span title="Shares set to stay on ${esc(p.pool)}: the mover never moves them"><i class="mm-p-stay"></i>stays: ` +
+            stays.map((s) => `${esc(s.share)} ${size(s.bytes)}`).join(' · ') + '</span>' : '') +
+          `<span><i class="mm-p-wait"></i>waiting ${size(wait)}</span>` +
+          (other >= 1e9 ? `<span><i class="mm-p-other"></i>other ${size(other)}</span>` : '') +
+          `<span><i class="mm-p-free"></i>free ${size(p.free)}</span>` +
+        '</div></div>';
+    }
+    return html + '</div>';
   }
 
   // --- running: this run's totals, its whole graph, and the files it has processed --------------
@@ -651,11 +785,16 @@
     const c = live.counts, p = status.progress;
     const done = p && p.total ? p.total - p.remain : null;
     const avg = avgOf(live.samples);
+    // Files finished in the last minute, per second: how busy the mover is even when MB/s is ~0.
+    const nowS = Date.now() / 1000 - live.start;
+    const recent = (live.times || []).filter((t) => t > nowS - 60).length / Math.min(60, Math.max(1, nowS));
+    window.mmFilesPerSec = nowS >= 30 ? recent : 0;   // for the time-left estimate in the top strip
     thisRun.innerHTML = '<div class="mm-thisrun-top"><div class="mm-min"><div class="mm-label">This run</div>' +
         `<div class="mm-big">${c.files} ${c.files === 1 ? 'file' : 'files'} processed${done != null ? ' · ' + size(done) + ' of ' + size(p.total) : ''}</div></div>` +
         '<div class="mm-stats">' +
           `<div><b>${clock(Date.now() / 1000 - live.start)}</b><span>running</span></div>` +
           `<div><b>${avg ? avg.toFixed(0) + ' MB/s' : '—'}</b><span>average</span></div>` +
+          `<div title="Files finished in the last minute"><b>${recent >= 10 ? recent.toFixed(0) : recent.toFixed(1)}</b><span>files/s now</span></div>` +
           `<div><b>${c.moved}</b><span>moved</span></div>` +
           `<div><b>${c.exists}</b><span>on both cache and array</span></div>` +
           `<div><b>${c.skipped}</b><span>skipped, in use</span></div>` +
@@ -668,8 +807,9 @@
     liveChart.hidden = !graph;
     if (graph) {
       const length = Math.max(60, Date.now() / 1000 - live.start);
-      liveChart.innerHTML = speedChart(live.samples, length, live.marks, 120) +
-        `<div class="mm-chart-cap"><span>${hm(live.start)} start</span><span>array write speed for this whole run · dashes mark a new file</span><span>now</span></div>`;
+      const rate = fileRate(live.times, Date.now() / 1000 - live.start);
+      liveChart.innerHTML = speedChart(live.samples, length, live.marks, 120, rate) +
+        chartCap(hm(live.start) + ' start', 'now', rate, ' for this whole run');
     }
 
     const files = live.files || [];
@@ -783,9 +923,15 @@
       const ids = (j.runs || []).map((r) => r.id).join();
       const changed = ids !== runs.map((r) => r.id).join() || j.days !== daysKept;
       runs = j.runs || [];
-      daysKept = j.days || 7;
+      daysKept = j.days || 9;
       still = j.still || null;
       pending = j.pending || [];
+      plan = { next: j.next || null, pools: j.pools || [], checkSec: j.checkSec || null };
+      // The shares' sizes were measured over 5 minutes ago: the server is measuring them again
+      // now, in the background; ask once more when that should be done.
+      if (!j.measured || j.measured < Date.now() / 1000 - 300) {
+        if (!remeasure) remeasure = setTimeout(() => { remeasure = null; load(); }, 12000);
+      }
       if (!runs.some((r) => r.id === sel)) sel = runs.length ? runs[0].id : null;
       if (changed) { cache = {}; renderLast(); renderWeek(); renderRuns(); }
       renderWhy();

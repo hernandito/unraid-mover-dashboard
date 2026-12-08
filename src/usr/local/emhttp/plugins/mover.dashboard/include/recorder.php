@@ -21,40 +21,10 @@ const MM_SAMPLE = 5;                        // seconds between samples
 const MM_MAX_LOOKUPS = 5000;                // files whose drive and size are looked up
 const MM_CRON = '/boot/config/plugins/mover.dashboard/mover.dashboard.cron';
 
-$opt = getopt('', ['trigger:', 'wait:', 'check', 'sizes']);
+$opt = getopt('', ['trigger:', 'wait:', 'check', 'sizes', 'measure']);
 @mkdir(MM_STATE, 0700, true);
 
-// --- cron ---------------------------------------------------------------------------------
-
-// Does a 5-field cron expression fire at $ts (to the minute)?
-function mm_cron_match($expr, $ts) {
-  $f = preg_split('/\s+/', trim($expr));
-  if (count($f) < 5) return false;
-  $now = [(int)date('i', $ts), (int)date('G', $ts), (int)date('j', $ts), (int)date('n', $ts), (int)date('w', $ts)];
-  $ranges = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
-  $hit = [];
-  foreach ($f as $i => $field) {
-    if ($i > 4) break;
-    $hit[$i] = false;
-    foreach (explode(',', $field) as $part) {
-      [$range, $step] = array_pad(explode('/', $part, 2), 2, '1');
-      [$lo, $hi] = $range === '*' ? $ranges[$i] : array_pad(explode('-', $range, 2), 2, null);
-      $hi ??= $step !== '1' ? $ranges[$i][1] : $lo;
-      for ($v = (int)$lo; $v <= (int)$hi; $v += max(1, (int)$step)) {
-        if ($v === $now[$i] || ($i === 4 && $v === 7 && $now[4] === 0)) $hit[$i] = true;
-      }
-    }
-  }
-  $dom = $f[2] !== '*' && $f[2] !== '?';
-  $dow = $f[4] !== '*' && $f[4] !== '?';
-  $day = $dom && $dow ? ($hit[2] || $hit[4]) : ($hit[2] && $hit[4]);
-  return $hit[0] && $hit[1] && $hit[3] && $day;
-}
-
-function mm_mover_schedule() {
-  $cfg = @parse_ini_file('/boot/config/share.cfg') ?: [];
-  return trim($cfg['shareMoverSchedule'] ?? '');
-}
+// --- cron (mm_cron_match and mm_mover_schedule are in history.php) --------------------------
 
 // The recorder follows the mover's schedule; written to the flash drive only when it changes.
 function mm_sync_cron() {
@@ -95,7 +65,10 @@ function mm_record($trigger, $wait) {
   $start = (int)@filemtime('/var/run/mover.pid') ?: time();
   $from = time();
   // What started it: the mover's schedule if it began on a scheduled minute, the Move button
-  // if that is what called us, otherwise something else (the command line, another plugin).
+  // if that is what called us or the button was clicked just before the run began (the note
+  // history.php leaves), otherwise something else (the command line, another plugin).
+  $click = (int)@file_get_contents(MM_STATE.'/move-click');
+  if ($click && $click >= $start - 60 && $click <= $start + 10) $trigger = 'manual';
   $trigger = mm_cron_match(mm_mover_schedule(), $start) ? 'schedule' : ($trigger === 'manual' ? 'manual' : 'other');
   $run = [
     'v' => 1, 'id' => date('Ymd-His', $start), 'start' => $start, 'end' => null, 'trigger' => $trigger,
@@ -145,12 +118,14 @@ function mm_import_missed() {
   $known = array_column(mm_index($dir), 'start');
   $keep = time() - mm_settings()['days'] * 86400;
   $schedule = mm_mover_schedule();
+  $click = (int)@file_get_contents(MM_STATE.'/move-click');           // the last Move button click
   foreach (mm_log_runs($lines) as [$start, $end]) {
     if (!$start || !$end || $start < $keep) continue;
     foreach ($known as $k) if (abs($k - $start) <= 90) continue 2;   // recorded already
     $run = [
       'v' => 1, 'id' => date('Ymd-His', $start), 'start' => $start, 'end' => $end,
-      'trigger' => mm_cron_match($schedule, $start) ? 'schedule' : 'other',
+      'trigger' => mm_cron_match($schedule, $start) ? 'schedule'
+        : ($click && $click >= $start - 60 && $click <= $start + 10 ? 'manual' : 'other'),
       'recorded' => 'log', 'recordedFrom' => null, 'turbo' => null,
       'samples' => [], 'marks' => [], 'files' => mm_log_files($start - 5, $end + 5, $lines),
     ];
@@ -174,13 +149,42 @@ function mm_fill_sizes() {
   }
 }
 
+// For "Waiting on cache" (not while the mover runs): the size of each share that stays on a
+// pool the mover empties, and how long the mover's per-file in-use check takes here (it runs
+// "fuser" on each file, which looks through every program's open files, so it depends on how
+// much is running). Both at the lowest priority; a few seconds in all. Opening the dashboard
+// asks for it (--measure) when the last one is over 5 minutes old; the 30-minute check keeps
+// it within 4 hours otherwise.
+function mm_measure_pools($maxAge = 4 * 3600) {
+  $old = mm_read_json(MM_STATE.'/pools.json', []);
+  if (($old['t'] ?? 0) > time() - $maxAge || mm_mover_running()) return;
+  $lock = fopen(MM_STATE.'/measure.lock', 'c');
+  if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) return;           // one at a time
+  $stays = [];
+  $shares = mm_shares();
+  foreach ($shares as [$use, $pool]) if ($use === 'yes' && $pool) $stays[$pool] ??= [];
+  foreach ($shares as $name => [$use, $pool]) {
+    if (!isset($stays[$pool]) || !in_array($use, ['only', 'prefer'], true) || !is_dir("/mnt/$pool/$name")) continue;
+    // Space really used on the pool (not apparent size: docker.img and VM disks are sparse).
+    $out = trim((string)shell_exec('nice -n 19 ionice -c3 du -sxk '.escapeshellarg("/mnt/$pool/$name").' 2>/dev/null'));
+    if (preg_match('/^(\d+)/', $out, $m)) $stays[$pool][$name] = (int)$m[1] * 1024;
+  }
+  $t0 = microtime(true);
+  exec('nice -n 19 fuser -s '.escapeshellarg(__FILE__).' 2>/dev/null');
+  $check = round(microtime(true) - $t0, 2);
+  mm_write_json(MM_STATE.'/pools.json', ['t' => time(), 'stays' => $stays, 'check' => $check]);
+}
+
 // --- main -----------------------------------------------------------------------------------
 
 if (realpath($_SERVER['argv'][0] ?? '') !== __FILE__) return;     // included, e.g. by a test
 if (isset($opt['sizes'])) {
   mm_fill_sizes();
+} elseif (isset($opt['measure'])) {
+  mm_measure_pools(300);
 } elseif (isset($opt['check'])) {
   mm_sync_cron();
+  mm_measure_pools();
   if (mm_mover_running() && !mm_recording()) mm_record('check', 0);
   mm_import_missed();
 } else {

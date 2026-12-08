@@ -105,7 +105,7 @@
 #mm .mm-q .mm-qt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
 #mm .mm-q .mm-qs { text-align: right; font: 12px var(--mm-mono); font-variant-numeric: tabular-nums; }
 #mm .mm-q .mm-qbar { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: var(--mm-track); overflow: hidden; }
-#mm .mm-q .mm-qbar i { display: block; height: 100%; background: var(--mm-muted); opacity: .45; }
+#mm .mm-q .mm-qbar i { display: block; height: 100%; background: var(--mm-read); }
 #mm .mm-tag { font: 10px var(--mm-mono); color: var(--mm-muted); border: 1px solid var(--mm-line); border-radius: 3px; padding: 0 4px; margin-left: 6px; }
 #mm .mm-tag.mm-tag-lead { margin: 0 6px 0 0; }
 #mm .mm-foot { margin-top: 8px; font-size: 12px; color: var(--mm-muted); }
@@ -171,15 +171,32 @@
 #mm .mm-note-soft { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--mm-line); font-size: 12px; color: var(--mm-muted); }
 
 /* speed charts */
-#mm .mm-c { position: relative; }
+/* The plot sits between two side margins that hold the middle scale labels, outside the plot:
+   --gl on the left (MB/s), --gr on the right (files/s, when that line is drawn). 10px of room
+   on top (PAD in speedChart) so the top labels sit just above the top line. */
+#mm .mm-c { --gl: 30px; --gr: 6px; position: relative; padding: 10px var(--gr) 0 var(--gl); }
+#mm .mm-c.mm-c-has-rate { --gr: 32px; }
 #mm .mm-c svg { width: 100%; display: block; }
+#mm .mm-c + .mm-chart-cap { padding: 0 6px 0 30px; }                  /* times under the plot's own edges */
+#mm .mm-c.mm-c-has-rate + .mm-chart-cap { padding-right: 32px; }
 #mm .mm-c-max, #mm .mm-c-mid { position: absolute; left: 2px; font: 10.5px var(--mm-mono); color: var(--mm-muted); pointer-events: none; }
 #mm .mm-c-max { top: 0; }
-#mm .mm-c-mid { transform: translateY(-110%); }
+#mm .mm-c .mm-c-max { left: var(--gl); transform: translateY(-110%); }   /* above the top line, where the plot starts */
+#mm .mm-c .mm-c-mid { left: 0; width: calc(var(--gl) - 5px); text-align: right; transform: translateY(-50%); }   /* in the margin, level with its line */
 #mm .mm-c-grid { stroke: var(--mm-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 #mm .mm-c-mark { stroke: var(--mm-muted); stroke-width: 1; stroke-dasharray: 3 4; opacity: .55; vector-effect: non-scaling-stroke; }
 #mm .mm-c-area { fill: var(--mm-accent); fill-opacity: .14; }
 #mm .mm-c-line { fill: none; stroke: var(--mm-accent); stroke-width: 1.8; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+/* Files per second: a dark line on its own scale, labelled on the right. */
+#mm .mm-c-rate-area { fill: #9fc7b0; fill-opacity: .35; }       /* a pale, greyed version of --mm-read */
+#mm.mm-dark .mm-c-rate-area { fill: #6f9a82; fill-opacity: .22; }
+#mm .mm-c-rate { fill: none; stroke: var(--mm-read); stroke-width: 1.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+#mm .mm-c-rmax, #mm .mm-c-rmid { position: absolute; font: 10.5px var(--mm-mono); color: var(--mm-read); pointer-events: none; }
+#mm .mm-c-rmax { right: var(--gr); transform: translateY(-110%); }   /* above the top line, where the plot ends */
+#mm .mm-c-rmid { right: 0; width: calc(var(--gr) - 5px); text-align: left; transform: translateY(-50%); }   /* in the margin, level with its line */
+#mm .mm-cap-rate { font-weight: 600; color: #069b4a; }
+/* Unraid's page title, on this page only (this stylesheet loads only here). */
+div.title:first-of-type { margin-bottom: 1px; }
 #mm .mm-c-dot { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--mm-accent); }
 #mm .mm-c-none { display: grid; place-items: center; min-height: 150px; padding: 12px; text-align: center; font-size: 13px; color: var(--mm-muted); background: var(--mm-bg); border-radius: 8px; }
 #mm .mm-livechart { display: grid; }
@@ -209,7 +226,7 @@
 #mm .mm-main.mm-solo > .mm-side { display: none; }
 
 /* idle: the last run (also the top of a run opened in full) */
-#mm .mm-last-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 16px 26px; align-items: center; }
+#mm .mm-last-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 16px 1px; align-items: center; }
 #mm .mm-when { font: 700 30px/1.2 var(--mm-display); letter-spacing: .01em; }
 #mm .mm-last .mm-stats { margin-top: 12px; }
 #mm .mm-actions { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 14px; font-size: 13px; }
@@ -220,7 +237,7 @@
 #mm .mm-tile { padding: 10px 12px; border: 1px solid var(--mm-line); border-radius: 8px; background: var(--mm-bg); min-width: 0; }
 #mm .mm-tile b { display: block; font: 600 19px/1.15 var(--mm-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #mm .mm-tile span { font-size: 12px; color: var(--mm-muted); }
-#mm .mm-week-chart { position: relative; height: 170px; margin-top: 14px; padding-top: 16px; }
+#mm .mm-week-chart { position: relative; height: 170px; margin-top: 6px; padding-top: 16px; }
 #mm .mm-bars { display: flex; align-items: flex-end; gap: 8px; height: 118px; border-bottom: 1px solid var(--mm-line); }
 #mm .mm-bar { flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; cursor: pointer; }
 #mm .mm-bar i { display: block; width: 56%; max-width: 40px; border-radius: 3px 3px 0 0; background: var(--mm-accent); opacity: .55; }
@@ -230,8 +247,9 @@
 #mm .mm-week-speed { position: absolute; left: 0; right: 0; top: 16px; height: 118px; pointer-events: none; }
 #mm .mm-c-speed { position: absolute; right: 2px; font: 10.5px var(--mm-mono); color: var(--mm-ink); opacity: .7; pointer-events: none; }
 #mm .mm-c-base { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--mm-line); pointer-events: none; }
-/* With a speed strip on top (22-78px), the bar area starts right at its bottom line: 78px down, 110px tall. */
-#mm .mm-week-chart.mm-has-speed { height: 224px; padding-top: 78px; }
+/* With a speed strip on top (22-72px), the bar area starts right at its bottom line: 72px down,
+   110px tall (SP_TOP + SP_H in renderWeek must equal this padding-top). */
+#mm .mm-week-chart.mm-has-speed { height: 224px; padding-top: 72px; }
 #mm .mm-week-chart.mm-has-speed .mm-bars { height: 110px; }
 #mm .mm-week-speed svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 #mm .mm-week-speed path { fill: none; stroke: var(--mm-ink); stroke-width: 1.4; opacity: .6; vector-effect: non-scaling-stroke; }
@@ -250,19 +268,38 @@
 #mm .mm-why-where { display: grid; gap: 3px; margin: 4px 0 0 17px; }
 #mm .mm-why-where > div { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; min-width: 0; }
 #mm .mm-why-where .mm-num { color: var(--mm-muted); flex: none; }
+/* idle: the next run, and the space on each pool the mover empties */
+#mm .mm-plan { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--mm-line); display: grid; gap: 8px; font-size: 12.5px; }
+#mm .mm-plan-when { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+#mm .mm-plan-when b { font: 600 14px var(--mm-display); letter-spacing: .02em; }
+#mm .mm-pool { display: grid; gap: 4px; }
+#mm .mm-pool-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+#mm .mm-pool-head .mm-num { font: 12px var(--mm-mono); }
+#mm .mm-pool-head .mm-bad { color: var(--mm-write); font-weight: 600; }
+#mm .mm-poolbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--mm-track); }
+#mm .mm-poolbar i { display: block; height: 100%; }
+#mm .mm-p-stay { background: var(--mm-muted); opacity: .55; }
+#mm .mm-p-wait { background: var(--mm-accent); }
+#mm .mm-p-other { background: color-mix(in srgb, var(--mm-muted) 25%, var(--mm-track)); }
+#mm .mm-p-free { background: var(--mm-track); border: 1px solid var(--mm-line); }
+#mm .mm-pool-key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; color: var(--mm-muted); }
+#mm .mm-pool-key span { display: inline-flex; align-items: center; gap: 6px; }
+#mm .mm-pool-key i { width: 10px; height: 10px; border-radius: 3px; box-sizing: border-box; }
 
 /* idle: every run */
 #mm .mm-hist { display: grid; }
-#mm .mm-hrow { display: grid; grid-template-columns: 124px 56px minmax(40px, 1fr) 82px 78px 82px; gap: 2px; align-items: center; margin-bottom: 9px; padding: 8px 10px; border: 1px solid var(--mm-line); border-radius: 8px; background: var(--mm-panel); color: var(--mm-ink); font-size: 13px; cursor: pointer; }
+#mm .mm-hrow { display: grid; grid-template-columns: 124px 50px minmax(40px, 1fr) 84px 62px 68px; gap: 2px; align-items: center; margin-bottom: 9px; padding: 8px 10px; border: 1px solid var(--mm-line); border-radius: 8px; background: var(--mm-panel); color: var(--mm-ink); font-size: 13px; cursor: pointer; }
 #mm .mm-hrow:not(.mm-head):hover { border-color: color-mix(in srgb, var(--mm-accent) 45%, var(--mm-line)); background: var(--mm-bg); }
-#mm .mm-hrow.mm-sel { border-color: var(--mm-accent); background: var(--mm-accent-soft); }
+/* About half the soft accent over the panel: your #fde3d287, but from the theme's own colours,
+   so it also works in the dark theme. */
+#mm .mm-hrow.mm-sel { border-color: var(--mm-accent); background: color-mix(in srgb, var(--mm-accent-soft) 53%, var(--mm-panel)); }
 #mm .mm-hrow.mm-head { margin-bottom: 2px; padding-block: 0 4px; border-color: transparent; background: none; cursor: default; }
 #mm .mm-hrow.mm-head span { font-size: 11px; color: var(--mm-muted); text-transform: uppercase; letter-spacing: .06em; }
 #mm .mm-hrow .mm-num { text-align: right; font: 12px var(--mm-mono); }
 #mm .mm-hrow.mm-head span:nth-child(n+4) { text-align: right; }
 #mm .mm-hday { font: 600 14px/1.15 var(--mm-display); letter-spacing: .02em; }
 #mm .mm-hday small { display: block; font: 11px var(--mm-mono); color: var(--mm-muted); letter-spacing: 0; }
-#mm .mm-dur { height: 8px; border-radius: 4px; background: var(--mm-track); overflow: hidden; border: solid 1px #c5c5c5; }
+#mm .mm-dur { height: 12px; border-radius: 4px; background: var(--mm-track); overflow: hidden; border: solid 1px #c5c5c5; }
 #mm .mm-dur i { display: block; height: 100%; border-radius: 4px; background: var(--mm-accent); opacity: .7; }
 #mm .mm-hrow.mm-sel .mm-dur { background: var(--mm-panel); }
 

@@ -2,7 +2,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "mover.dashboard">
 <!ENTITY author    "RapidMark, hernandito">
-<!ENTITY version   "2026.12.08">
+<!ENTITY version   "2026.12.08a">
 <!ENTITY md5       "4a10794a33ff58a453f94cf8c8a803bb">
 <!ENTITY sha256    "a4f36363d08a89910d86b36c9b59329bda2567b34f9606c851092104c8aa2eb6">
 <!ENTITY github    "hernandito/unraid-mover-dashboard">
@@ -15,6 +15,17 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" launch="Mover" icon="truck" min="7.0.0" support="https://github.com/&github;/issues">
 
 <CHANGES>
+###2026.12.08a
+- Small files: the speed graphs add a green "files per second" line (own scale, right). A run of many small files no longer looks stalled at 0 MB/s; each file is first checked for being in use, which sets the pace.
+- While on small files, Moving now says so, This run shows the files per second, and the time left counts the files waiting.
+- Graph scales fit the data (the peak fills most of the height); the scale labels sit outside the plot; the Last run graph is taller.
+- While the mover runs: Drive cage beside Waiting on cache, then Just moved beside Next up. "Why still on the cache" shows only when idle.
+- A run started with the Move button is now always recorded as such, even when the dashboard is opened afterwards.
+- The history keeps 9 days by default (a new choice beside 3, 7, 14 and 30 in the options).
+- Waiting on cache, while idle: the next scheduled run with an estimate of how long it will take, and each cache pool's space: what stays there for good (shares set to stay on it, with their sizes), what is waiting, other files and free space.
+- Lighter on the server: while the mover is idle, the page checks every 10 s instead of 2, and skips looking through every program's open files (only needed during a run). An open dashboard now costs a small fraction of what it did.
+- Smaller look tweaks: run history columns, green Next up bars.
+
 ###2026.12.08
 - Last 7 days: each run's average speed has its own strip and scale above the bars, so the speed line never runs into them.
 - While idle, Run history and the Drive cage share a row, in the same columns as Last 7 days and Waiting on cache.

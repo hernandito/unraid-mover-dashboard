@@ -16,16 +16,91 @@
 const MM_STATE    = '/var/run/mover.dashboard';
 const MM_SETTINGS = '/boot/config/plugins/mover.dashboard/settings.cfg';
 const MM_PLUGIN   = '/usr/local/emhttp/plugins/mover.dashboard';
-const MM_DAYS     = [3, 7, 14, 30];
+const MM_DAYS     = [3, 7, 9, 14, 30];
 
 function mm_settings() {
   $s = @parse_ini_file(MM_SETTINGS) ?: [];
-  $days = (int)($s['days'] ?? 7);
+  $days = (int)($s['days'] ?? 9);
   return [
     'menu' => ($s['menu'] ?? 'yes') === 'no' ? 'no' : 'yes',
     'main' => ($s['main'] ?? 'no') === 'yes' ? 'yes' : 'no',
-    'days' => in_array($days, MM_DAYS, true) ? $days : 7,
+    'days' => in_array($days, MM_DAYS, true) ? $days : 9,
   ];
+}
+
+// --- the mover's schedule -----------------------------------------------------------------
+
+// Does a 5-field cron expression fire at $ts (to the minute)?
+function mm_cron_match($expr, $ts) {
+  $f = preg_split('/\s+/', trim($expr));
+  if (count($f) < 5) return false;
+  $now = [(int)date('i', $ts), (int)date('G', $ts), (int)date('j', $ts), (int)date('n', $ts), (int)date('w', $ts)];
+  $ranges = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
+  $hit = [];
+  foreach ($f as $i => $field) {
+    if ($i > 4) break;
+    $hit[$i] = false;
+    foreach (explode(',', $field) as $part) {
+      [$range, $step] = array_pad(explode('/', $part, 2), 2, '1');
+      [$lo, $hi] = $range === '*' ? $ranges[$i] : array_pad(explode('-', $range, 2), 2, null);
+      $hi ??= $step !== '1' ? $ranges[$i][1] : $lo;
+      for ($v = (int)$lo; $v <= (int)$hi; $v += max(1, (int)$step)) {
+        if ($v === $now[$i] || ($i === 4 && $v === 7 && $now[4] === 0)) $hit[$i] = true;
+      }
+    }
+  }
+  $dom = $f[2] !== '*' && $f[2] !== '?';
+  $dow = $f[4] !== '*' && $f[4] !== '?';
+  $day = $dom && $dow ? ($hit[2] || $hit[4]) : ($hit[2] && $hit[4]);
+  return $hit[0] && $hit[1] && $hit[3] && $day;
+}
+
+function mm_mover_schedule() {
+  $cfg = @parse_ini_file('/boot/config/share.cfg') ?: [];
+  return trim($cfg['shareMoverSchedule'] ?? '');
+}
+
+// When the mover's schedule next starts it (to the minute, within 8 days), or null.
+function mm_next_run($from = null) {
+  $expr = mm_mover_schedule();
+  if (!preg_match('/^\S+(\s+\S+){4}$/', $expr)) return null;
+  $t = (intdiv($from ?? time(), 60) + 1) * 60;
+  for ($i = 0; $i < 8 * 1440; $i++, $t += 60) if (mm_cron_match($expr, $t)) return $t;
+  return null;
+}
+
+// --- the cache pools the mover empties ----------------------------------------------------
+// Share settings: name => [use (yes|no|only|prefer), pool].
+function mm_shares() {
+  $out = [];
+  foreach (glob('/boot/config/shares/*.cfg') ?: [] as $cfg) {
+    $ini = @parse_ini_file($cfg) ?: [];
+    $out[basename($cfg, '.cfg')] = [$ini['shareUseCache'] ?? 'no', $ini['shareCachePool'] ?? ''];
+  }
+  return $out;
+}
+
+// Each pool the mover moves from: its size and use, and the shares that stay on it (set to
+// "only" or "prefer"). The shares' sizes take a walk through every file, so the recorder's
+// 30-minute check measures them every few hours (MM_STATE/pools.json); this reads that.
+function mm_pools() {
+  $shares = mm_shares();
+  $pools = [];
+  foreach ($shares as [$use, $pool]) if ($use === 'yes' && $pool && is_dir("/mnt/$pool")) $pools[$pool] = true;
+  $sizes = mm_read_json(MM_STATE.'/pools.json', []);
+  $out = [];
+  foreach (array_keys($pools) as $pool) {
+    $total = (float)@disk_total_space("/mnt/$pool");
+    $free = (float)@disk_free_space("/mnt/$pool");
+    $stays = [];
+    foreach ($shares as $name => [$use, $p]) {
+      if ($p !== $pool || !in_array($use, ['only', 'prefer'], true) || !is_dir("/mnt/$pool/$name")) continue;
+      $stays[] = ['share' => $name, 'bytes' => $sizes['stays'][$pool][$name] ?? null];
+    }
+    usort($stays, fn($a, $b) => ($b['bytes'] ?? 0) <=> ($a['bytes'] ?? 0));
+    $out[] = ['pool' => $pool, 'total' => $total, 'used' => max(0, $total - $free), 'free' => $free, 'stays' => $stays, 'measured' => $sizes['t'] ?? null];
+  }
+  return $out;
 }
 
 // Where the history lives: Docker's appdata folder, read from its pool directly when the
@@ -209,7 +284,19 @@ if (PHP_SAPI !== 'cli' && basename($_SERVER['SCRIPT_FILENAME'] ?? '') === 'histo
   $dir = mm_history_dir();
 
   if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-    if (($_POST['action'] ?? '') === 'record' && mm_mover_running()) mm_start_recorder($_POST['trigger'] ?? 'page');
+    if (($_POST['action'] ?? '') === 'record') {
+      $trigger = ($_POST['trigger'] ?? '') === 'manual' ? 'manual' : 'page';
+      if ($trigger === 'manual') {
+        // The Move button: it reaches us at the same moment Unraid starts the mover, usually
+        // a moment before the mover is running. Note the click, and start the recorder anyway:
+        // it waits up to a minute for the mover. Whichever recorder ends up recording the run
+        // reads the note, so the run is marked "with the Move button" either way.
+        @file_put_contents(MM_STATE.'/move-click', (string)time());
+        mm_start_recorder('manual');
+      } elseif (mm_mover_running()) {
+        mm_start_recorder('page');
+      }
+    }
     echo json_encode(['recording' => mm_recording() || mm_mover_running()]);
     exit;
   }
@@ -225,6 +312,8 @@ if (PHP_SAPI !== 'cli' && basename($_SERVER['SCRIPT_FILENAME'] ?? '') === 'histo
     echo json_encode([
       'running' => true, 'start' => $start, 'recording' => mm_recording(),
       'samples' => $rec['samples'] ?? [], 'marks' => $rec['marks'] ?? [],
+      // When each file finished (seconds from the start), for the files-per-second line.
+      'times' => array_map(fn($f) => max(0, $f['t'] - $start), $files),
       'counts' => $counts, 'files' => $_GET['live'] === 'all' ? $newest : array_slice($newest, 0, 10),
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     exit;
@@ -273,7 +362,17 @@ if (PHP_SAPI !== 'cli' && basename($_SERVER['SCRIPT_FILENAME'] ?? '') === 'histo
   }
   usort($pending, fn($a, $b) => $b['bytes'] <=> $a['bytes']);
 
+  $measured = mm_read_json(MM_STATE.'/pools.json', []);
+  // The shares' sizes take a few seconds to measure: when the last measure is over 5 minutes
+  // old, start a new one in the background and answer with the last one now (the page asks
+  // again shortly for the new numbers).
+  if (($measured['t'] ?? 0) < time() - 300 && !mm_mover_running())
+    exec('/usr/bin/php '.escapeshellarg(MM_PLUGIN.'/include/recorder.php').' --measure > /dev/null 2>&1 &');
   echo json_encode([
+    'next' => mm_next_run(),                         // when the schedule next starts the mover
+    'pools' => mm_pools(),                           // space on the pools it empties, and what stays there
+    'checkSec' => $measured['check'] ?? null,        // seconds the in-use check takes per file, measured
+    'measured' => $measured['t'] ?? null,            // when the shares' sizes were measured
     'pending' => array_slice($pending, 0, 5),
     'still' => $still,
     'runs' => $index,
