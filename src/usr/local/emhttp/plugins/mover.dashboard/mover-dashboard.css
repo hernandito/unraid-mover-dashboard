@@ -2,7 +2,7 @@
    drive, then the drive cage beside the queue. Colors follow Unraid's theme. */
 #mm {
   --mm-bg: #f6f4f1; --mm-panel: #ffffff; --mm-ink: #1d1b19; --mm-muted: #6f6a64;
-  --mm-line: #e4dfd8; --mm-track: #ece7e0; --mm-accent: #e95500; --mm-accent-soft: #fde3d2;
+  --mm-line: #d3cdc5; --mm-track: #ece7e0; --mm-accent: #e95500; --mm-accent-soft: #fde3d2;
   --mm-read: #2f9e62; --mm-write: #d9453b; --mm-warn: #c98a07;
   --mm-display: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
   --mm-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
@@ -159,9 +159,9 @@
 #mm .mm-stats div { display: grid; }
 #mm .mm-stats b { font: 600 17px/1.2 var(--mm-mono); font-variant-numeric: tabular-nums; }
 #mm .mm-stats span { font-size: 12px; color: var(--mm-muted); }
-#mm .mm-splitbox { display: grid; gap: 6px; margin-top: 14px; }
+#mm .mm-splitbox { display: grid; gap: 1px; margin-top: 10px; }
 #mm .mm-split-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font-size: 12px; }
-#mm .mm-split { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--mm-track); }
+#mm .mm-split { display: flex; height: 14px; border-radius: 5px; overflow: hidden; background: var(--mm-track); }
 #mm .mm-split i { display: block; height: 100%; }
 #mm .mm-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--mm-muted); }
 #mm .mm-legend span { display: inline-flex; align-items: center; gap: 5px; cursor: help; }
@@ -199,8 +199,10 @@
 #mm .mm-jsub { grid-column: 1 / -1; font-size: 11.5px; color: var(--mm-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* idle: the drive cage on one line */
-#mm .mm-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-#mm .mm-pill { display: inline-flex; gap: 6px; align-items: baseline; padding: 4px 8px; border: 1px solid var(--mm-line); border-radius: 6px; background: var(--mm-bg); font: 12px var(--mm-mono); }
+/* Pills in columns, filled top to bottom then the next column; as many columns as fit the
+   panel's width, so they reflow when the browser is resized. All the same width. */
+#mm .mm-pills { columns: 150px; column-gap: 6px; }
+#mm .mm-pill { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; width: 100%; box-sizing: border-box; margin-bottom: 6px; break-inside: avoid; padding: 4px 8px; border: 1px solid var(--mm-line); border-radius: 6px; background: var(--mm-bg); font: 12px var(--mm-mono); }
 #mm .mm-pill b { font: 600 13px var(--mm-display); letter-spacing: .03em; }
 #mm .mm-pill-p b { color: var(--mm-accent); }
 #mm .mm-main.mm-solo { grid-template-columns: minmax(0, 1fr); }
@@ -226,6 +228,11 @@
 #mm .mm-bar span { position: absolute; top: calc(100% + 4px); font: 10.5px/1.25 var(--mm-mono); color: var(--mm-muted); text-align: center; white-space: nowrap; }
 /* the speed line and its dots share one box that sits exactly over the bars */
 #mm .mm-week-speed { position: absolute; left: 0; right: 0; top: 16px; height: 118px; pointer-events: none; }
+#mm .mm-c-speed { position: absolute; right: 2px; font: 10.5px var(--mm-mono); color: var(--mm-ink); opacity: .7; pointer-events: none; }
+#mm .mm-c-base { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--mm-line); pointer-events: none; }
+/* With a speed strip on top (22-78px), the bar area starts right at its bottom line: 78px down, 110px tall. */
+#mm .mm-week-chart.mm-has-speed { height: 224px; padding-top: 78px; }
+#mm .mm-week-chart.mm-has-speed .mm-bars { height: 110px; }
 #mm .mm-week-speed svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 #mm .mm-week-speed path { fill: none; stroke: var(--mm-ink); stroke-width: 1.4; opacity: .6; vector-effect: non-scaling-stroke; }
 #mm .mm-week-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--mm-ink); }
@@ -246,7 +253,7 @@
 
 /* idle: every run */
 #mm .mm-hist { display: grid; }
-#mm .mm-hrow { display: grid; grid-template-columns: 124px 56px minmax(40px, 1fr) 82px 78px 82px; gap: 10px; align-items: center; margin-bottom: 9px; padding: 8px 10px; border: 1px solid var(--mm-line); border-radius: 8px; background: var(--mm-panel); color: var(--mm-ink); font-size: 13px; cursor: pointer; }
+#mm .mm-hrow { display: grid; grid-template-columns: 124px 56px minmax(40px, 1fr) 82px 78px 82px; gap: 2px; align-items: center; margin-bottom: 9px; padding: 8px 10px; border: 1px solid var(--mm-line); border-radius: 8px; background: var(--mm-panel); color: var(--mm-ink); font-size: 13px; cursor: pointer; }
 #mm .mm-hrow:not(.mm-head):hover { border-color: color-mix(in srgb, var(--mm-accent) 45%, var(--mm-line)); background: var(--mm-bg); }
 #mm .mm-hrow.mm-sel { border-color: var(--mm-accent); background: var(--mm-accent-soft); }
 #mm .mm-hrow.mm-head { margin-bottom: 2px; padding-block: 0 4px; border-color: transparent; background: none; cursor: default; }

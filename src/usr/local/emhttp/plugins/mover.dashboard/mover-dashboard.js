@@ -108,8 +108,22 @@
     cageAll = !cageAll;
     if (cageLast) cage(cageLast);
   });
+  // Drive order: parity, parity 2, the data disks by number, then the pools: the one named
+  // "cache" first, then the others by name (a pool's extra devices, cache2..., after it).
+  const driveKey = (r) => {
+    const n = parseInt((String(r.name).match(/\d+$/) || ['0'])[0], 10);
+    const poolName = String(r.name).replace(/\d+$/, '');
+    if (r.type === 'Parity') return [0, '', n];
+    if (r.type === 'Data') return [1, '', n];
+    return [2, (poolName === 'cache' ? '0' : '1') + poolName, n];
+  };
+  const byDrive = (a, b) => {
+    const x = driveKey(a), y = driveKey(b);
+    return x[0] - y[0] || x[1].localeCompare(y[1]) || x[2] - y[2];
+  };
   function cage(d) {
     cageLast = d;
+    d = { ...d, devices: d.devices.slice().sort(byDrive) };
     const now = Date.now();
     d.devices.forEach((r) => { if (r.read >= 1e6 || r.write >= 1e6) seenBusy[r.device] = now; });
     const busyDrive = (r) => now - (seenBusy[r.device] || 0) < 10000;
@@ -424,8 +438,13 @@
   const week = el('section', 'mm-panel mm-week');
   row.append(week);
   last.after(row);
+  // Run history and the drive cage share the next row while idle, in the same two columns as
+  // the row above (Last days | Waiting on cache).
+  const row2 = el('div', 'mm-hist-row');
   const runsPanel = el('section', 'mm-panel mm-runs');
-  row.after(runsPanel);
+  row2.append(runsPanel);
+  row.after(row2);
+  const cagePanel = document.getElementById('mm-cage').closest('.mm-panel');
   const just = el('section', 'mm-panel mm-just');
   side.prepend(just);
   const why = el('div', 'mm-why');
@@ -433,7 +452,7 @@
   const view = el('section', 'mm-runview');
   view.id = 'mm-runview';
   mm.append(view);
-  [thisRun, last, row, runsPanel, just, view].forEach((p) => { p.hidden = true; });
+  [thisRun, last, row, row2, just, view].forEach((p) => { p.hidden = true; });
 
   let runs = [], daysKept = 7, sel = null, cache = {}, mode = null, status = null, live = null, allFiles = false, still = null, pending = [];
 
@@ -444,9 +463,12 @@
     mode = m;
     thisRun.hidden = just.hidden = m !== 'run';
     route.hidden = m === 'idle';
-    last.hidden = row.hidden = runsPanel.hidden = m !== 'idle';
-    // Waiting on cache sits beside the last days while idle, and in the side column during a run.
-    if (m === 'idle') row.append(waitingPanel); else side.append(waitingPanel);
+    last.hidden = row.hidden = row2.hidden = m !== 'idle';
+    // While idle, Waiting on cache sits beside the last days and the drive cage beside the run
+    // history; during a run they go back to the main layout (cage left, side column right).
+    if (m === 'idle') { row.append(waitingPanel); row2.append(cagePanel); }
+    else { side.append(waitingPanel); main.prepend(cagePanel); }
+    main.hidden = m === 'idle';
     main.classList.toggle('mm-solo', m === 'idle');
     if (m !== 'run') { liveChart.hidden = true; liveCanvas.parentElement.hidden = false; }
   }
@@ -546,28 +568,42 @@
     const tile = (v, k) => `<div class="mm-tile"><b>${esc(v)}</b><span>${esc(k)}</span></div>`;
     const val = (r) => (sized ? r.totals.movedBytes : r.totals.moved);
     const top = Math.max(1, ...list.map(val));
-    // Bars use the lower 76% of the chart, so each run's speed dot (with its value) fits just
-    // above its own bar; a line joins the dots of the recorded runs.
-    const BAR = 76;
-    const barPct = (r) => Math.max(2, val(r) / top * BAR);
+    // Two charts stacked, each with its own scale: a strip on top with each run's average speed
+    // (dots joined by a line: the speed trend; runs taken from the log have none), and below it
+    // the bars of data moved per run. Kept apart so they never overlap, whatever the numbers.
+    // Sizes in px, matching the CSS: the speed strip, then the bars.
     const n = list.length;
-    const pts = list.map((r, i) => (r.avg ? [((i + .5) / n) * 1000, 100 - barPct(r) - 9, r.avg] : null));
+    const fastest = Math.max(0, ...list.map((r) => r.avg || 0));
+    const hasSpeed = fastest > 0;
+    // The strip's bottom line (speed 0) is also the top of the bar area: one line between them.
+    const SP_TOP = 22, SP_H = 56, BARS_TOP = hasSpeed ? SP_TOP + SP_H : 16, BARS_H = hasSpeed ? 110 : 118, BAR = 84;
+    const barPct = (r) => Math.max(2, val(r) / top * BAR);
+    const step = fastest > 200 ? 100 : fastest > 80 ? 50 : fastest > 30 ? 20 : 10;
+    // The fastest dot sits at most 60% up the strip, so its label stays inside it.
+    const sTop = Math.max(step, Math.ceil(fastest / 0.6 / step) * step);
+    const pts = list.map((r, i) => (r.avg ? [((i + .5) / n) * 1000, 100 - r.avg / sTop * 100, r.avg] : null));
     const line = pts.filter(Boolean).map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
+    // The largest bar's value, just above where that bar tops out (no line drawn there).
+    const barTop = BARS_TOP + BARS_H * (1 - BAR / 100);
     week.innerHTML = `<h2>Last ${daysKept} days</h2>` +
       '<div class="mm-tiles">' + tile(size(bytes), 'moved') + tile(moved.toLocaleString(), 'files moved') +
         tile(words(avgRun), 'average run') + tile(speeds.length ? (speeds.reduce((a, b) => a + b, 0) / speeds.length).toFixed(0) + ' MB/s' : '—', 'average speed') + '</div>' +
-      `<div class="mm-week-chart"><span class="mm-c-max" style="top:${(16 + 118 * (1 - BAR / 100) - 14).toFixed(0)}px">${sized ? size(top) : top + ' files'}</span><div class="mm-bars">` +
+      `<div class="mm-week-chart${hasSpeed ? ' mm-has-speed' : ''}">` +
+        (hasSpeed ? `<span class="mm-c-speed" style="top:${SP_TOP - 14}px">${sTop} MB/s</span>` +
+          `<span class="mm-c-speed" style="top:${SP_TOP + SP_H - 13}px">0</span><i class="mm-c-base" style="top:${SP_TOP + SP_H}px"></i>` : '') +
+        `<span class="mm-c-max" style="top:${(barTop - 14).toFixed(0)}px">${sized ? size(top) : top + ' files'}</span>` +
+        '<div class="mm-bars">' +
         list.map((r) => `<div class="mm-bar${r.id === sel ? ' mm-bar-sel' : ''}" role="button" tabindex="0" data-select="${esc(r.id)}" ` +
           `title="${esc(day(r.start) + ' ' + hm(r.start) + ': ' + r.totals.moved + ' files moved' + (r.totals.movedBytes ? ', ' + size(r.totals.movedBytes) : '') + (r.avg ? ', ' + r.avg.toFixed(0) + ' MB/s' : ''))}">` +
           `<i style="height:${barPct(r).toFixed(1)}%"></i><span>${esc(shortDay(r.start))}<br>${sized ? size(r.totals.movedBytes) : r.totals.moved + ' files'}</span></div>`).join('') +
         '</div>' +
-        (line ? '<div class="mm-week-speed">' +
+        (hasSpeed ? `<div class="mm-week-speed" style="top:${SP_TOP}px;height:${SP_H}px">` +
           `<svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><path d="${line}"/></svg>` +
           pts.map((p) => (p ? `<i class="mm-week-dot" style="left:${(p[0] / 10).toFixed(2)}%;top:${p[1].toFixed(2)}%" title="average ${p[2].toFixed(0)} MB/s"><b>${p[2].toFixed(0)} MB/s</b></i>` : '')).join('') +
           '</div>' : '') +
       '</div>' +
       `<div class="mm-week-key"><span><i class="mm-key-bar"></i>${sized ? 'data moved per run' : 'files moved per run'}</span>` +
-        (line ? '<span><i class="mm-key-dot"></i>average speed of the run (runs taken from the log have none)</span>' : '') + '</div>';
+        (hasSpeed ? '<span><i class="mm-key-dot"></i>average speed of the run, top strip (runs taken from the log have none)</span>' : '') + '</div>';
   }
 
   // --- idle: every run on record ---------------------------------------------------------------

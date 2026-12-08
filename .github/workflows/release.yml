@@ -1,0 +1,73 @@
+name: release
+
+# Releases Mover Dashboard automatically on every push to my-version, so updating is just:
+#   edit files -> change <!ENTITY version "..."> and add a ###<version> entry to <CHANGES>
+#   in mover.dashboard.plg -> push.
+#
+# What it does (only when the version in the .plg has no release yet):
+#   1. Builds packages/mover.dashboard-<version>.txz from src/ (as build.sh does).
+#   2. Writes the package's MD5 and SHA256 into mover.dashboard.plg and commits that back to
+#      my-version ([skip ci], so this doesn't loop).
+#   3. Creates the GitHub release <version> with the package attached and the release notes
+#      from <CHANGES>.
+# Pushing without changing the version does nothing, so small commits never make a release.
+
+on:
+  push:
+    branches: [ my-version ]
+  workflow_dispatch:
+
+permissions:
+  contents: write        # commit the checksums and create the release
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the package and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name=mover.dashboard
+          version=$(sed -n 's/^<!ENTITY version *"\([^"]*\)">.*/\1/p' "$name.plg")
+          [ -n "$version" ] || { echo "::error::No version found in $name.plg"; exit 1; }
+
+          if gh release view "$version" >/dev/null 2>&1; then
+            echo "Release $version already exists - nothing to do (change the version in $name.plg to release)."
+            exit 0
+          fi
+          grep -qx "###$version" "$name.plg" || { echo "::error::Add a ###$version entry with release notes at the top of <CHANGES> in $name.plg"; exit 1; }
+
+          # The package: src/ with plain permissions, owned by root, like build.sh / makepkg.
+          pkg="packages/$name-$version.txz"
+          mkdir -p packages stage
+          cp -a src/. stage/
+          find stage -type d -exec chmod 755 {} +
+          find stage -type f -exec chmod 644 {} +
+          (cd stage && tar --owner=0 --group=0 --numeric-owner --sort=name \
+             --mtime="@$(git log -1 --format=%ct)" -cJf "../$pkg" .)
+          md5=$(md5sum "$pkg" | cut -d' ' -f1)
+          sha=$(sha256sum "$pkg" | cut -d' ' -f1)
+          echo "$pkg  md5 $md5  sha256 $sha"
+
+          # The .plg must name this package's checksums, or Unraid refuses the download.
+          sed -i -e "s|<!ENTITY md5       \"[^\"]*\">|<!ENTITY md5       \"$md5\">|" \
+                 -e "s|<!ENTITY sha256    \"[^\"]*\">|<!ENTITY sha256    \"$sha\">|" "$name.plg"
+          if ! git diff --quiet -- "$name.plg"; then
+            git config user.name  "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git commit -m "Release $version: package checksums [skip ci]" -- "$name.plg"
+            git push origin HEAD:my-version
+          fi
+
+          # Release notes: the lines under ###<version>, up to the next ### heading.
+          notes=$(awk -v v="###$version" '$0 == v { f = 1; next } /^###/ { if (f) exit } f' "$name.plg")
+          gh release create "$version" "$pkg" --target "$(git rev-parse HEAD)" --title "$version" --notes "$notes"
+          echo "### Released $version" >> "$GITHUB_STEP_SUMMARY"

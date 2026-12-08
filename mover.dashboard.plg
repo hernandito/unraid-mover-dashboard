@@ -2,9 +2,9 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "mover.dashboard">
 <!ENTITY author    "RapidMark, hernandito">
-<!ENTITY version   "2026.12.07">
-<!ENTITY md5       "ef05dba6fdf3ca79f05aa1247148f08e">
-<!ENTITY sha256    "1143e1fa865129d63c8216869c59eb8245768601aeffbe53ed79b2707c06d650">
+<!ENTITY version   "2026.12.08">
+<!ENTITY md5       "b57f99ab8a7ca57f3e6ca4dfcf415d17">
+<!ENTITY sha256    "3563b0dadcf57694f0768a56df473aada0564151ce9cb16e6719cc6f0134eb53">
 <!ENTITY github    "hernandito/unraid-mover-dashboard">
 <!ENTITY branch    "my-version">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/&github;/&branch;/&name;.plg">
@@ -15,6 +15,12 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" launch="Mover" icon="truck" min="7.0.0" support="https://github.com/&github;/issues">
 
 <CHANGES>
+###2026.12.08
+- Last 7 days: each run's average speed has its own strip and scale above the bars, so the speed line never runs into them.
+- While idle, Run history and the Drive cage share a row, in the same columns as Last 7 days and Waiting on cache.
+- Drive cage: drives in order (parity, parity 2, data disks by number, cache, other pools), shown as equal-width pills in columns that follow the window's width.
+- Smaller look tweaks: a thicker "what happened to each" bar, tighter run rows, slightly darker lines.
+
 ###2026.12.07
 - hernandito's version, installed from github.com/hernandito/unraid-mover-dashboard (branch my-version).
 - Mover run history: every run is recorded (kept 3, 7, 14 or 30 days in appdata), with Last run, Last 7 days, Run history and a details page per run.
