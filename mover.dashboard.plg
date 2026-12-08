@@ -3,8 +3,8 @@
 <!ENTITY name      "mover.dashboard">
 <!ENTITY author    "RapidMark, hernandito">
 <!ENTITY version   "2026.12.08">
-<!ENTITY md5       "b57f99ab8a7ca57f3e6ca4dfcf415d17">
-<!ENTITY sha256    "3563b0dadcf57694f0768a56df473aada0564151ce9cb16e6719cc6f0134eb53">
+<!ENTITY md5       "4a10794a33ff58a453f94cf8c8a803bb">
+<!ENTITY sha256    "a4f36363d08a89910d86b36c9b59329bda2567b34f9606c851092104c8aa2eb6">
 <!ENTITY github    "hernandito/unraid-mover-dashboard">
 <!ENTITY branch    "my-version">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/&github;/&branch;/&name;.plg">
